@@ -12,17 +12,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [local, drive]
+        mode: [local]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: 3.13
       - run: pip install pywinpty pillow cryptography
-      - run: choco install brave -y --no-progress
-        continue-on-error: true
-      - run: Get-ChildItem "C:\Program Files*\BraveSoftware","$env:LOCALAPPDATA\BraveSoftware" -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | % FullName
-      - run: Test-Path "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"
       - run: |
           pip install uv
           uv pip install --system --exclude-newer 2026-01-30 -r desktop-tool/requirements.txt

@@ -17,7 +17,7 @@ if sys.argv[1] == "drive": xml("cards.xml", "<card><id>1dExUXwkN94YAr-U_asBdEAu4
 else: xml("stardew.xml", f"<card><id>{d}\\card.png</id><slots>0</slots><name>card.png</name></card>")
 brave = os.path.exists(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe")
 print("BRAVE", brave)
-cmd = f'"{sys.executable}" "{os.path.abspath("desktop-tool/autofill.py")}"' if src else d + "\\autofill-brave.exe"
+cmd = [sys.executable, os.path.abspath("desktop-tool/autofill.py")] if src else [d + "\\autofill-brave.exe"]
 p = PtyProcess.spawn(cmd, cwd=d, dimensions=(50, 160))
 out = []
 import threading
@@ -27,7 +27,7 @@ def rd():
         except EOFError: break
 threading.Thread(target=rd, daemon=True).start()
 keys = 0; t = time.time(); last = 0
-while time.time() - t < 150 and p.isalive():
+while time.time() - t < 100 and p.isalive():
     time.sleep(3); text = "".join(out)
     if len(text) == last and keys < 16:
         if "Multiple XML files" in text and not globals().get("picked"):
