@@ -35,6 +35,27 @@ jobs:
           script-name: autofill.py
           mode: onefile
           output-file: autofill-brave.exe
+      - name: Check that the executable starts and opens a browser
+        timeout-minutes: 5
+        run: |
+          $directory = New-Item -ItemType Directory "$env:RUNNER_TEMP/smoke-test"
+          Copy-Item build/autofill-brave.exe $directory
+          $image = "$directory/card.png"
+          python -c "import sys; from PIL import Image; Image.new('RGB', (816, 1110), 'red').save(sys.argv[1])" $image
+          @"
+          <order>
+            <details><quantity>1</quantity><stock>(S30) Standard Smooth</stock><foil>false</foil></details>
+            <fronts><card><id>$image</id><slots>0</slots><name>card.png</name></card></fronts>
+            <cardback>$image</cardback>
+          </order>
+          "@ | Out-File -Encoding utf8 "$directory/order.xml"
+          $process = Start-Process "$directory/autofill-brave.exe" -ArgumentList "--browser chrome --no-auto-save" -PassThru -RedirectStandardOutput stdout.txt -RedirectStandardError stderr.txt
+          $process | Wait-Process -Timeout 90 -ErrorAction SilentlyContinue
+          taskkill /T /F /PID $process.Id
+          $output = Get-Content stdout.txt, stderr.txt | Out-String
+          Write-Output $output
+          if ($output -notmatch "Successfully initialised .*chrome.* driver") { exit 1 }
+          exit 0
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
