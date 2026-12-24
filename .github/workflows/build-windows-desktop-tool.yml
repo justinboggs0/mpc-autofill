@@ -1,0 +1,43 @@
+name: Build Windows desktop tool
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/build-windows-desktop-tool.yml"
+      - "desktop-tool/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop-tool
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: 3.13
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt imageio
+      # artifacts are publicly downloadable, so credentials are read from the tool's directory rather than bundled
+      - name: Write placeholder Google Drive API credentials to file
+        run: echo "{}" > client_secrets.json
+      - name: Build with Nuitka
+        uses: Nuitka/Nuitka-Action@main
+        with:
+          nuitka-version: main
+          working-directory: desktop-tool
+          script-name: autofill.py
+          mode: onefile
+          output-file: autofill-brave.exe
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: autofill-brave
+          path: desktop-tool/build/autofill-brave.exe
+          if-no-files-found: error

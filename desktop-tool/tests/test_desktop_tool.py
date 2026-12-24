@@ -4,6 +4,7 @@ import textwrap
 import time
 from concurrent.futures import ThreadPoolExecutor
 from itertools import groupby
+from pathlib import Path
 from queue import Queue
 from typing import Callable, Generator
 from xml.etree import ElementTree
@@ -21,7 +22,12 @@ from src.constants import OrderFulfilmentMethod, SourceType
 from src.driver import AutofillDriver
 from src.exc import ValidationException
 from src.formatting import text_to_set
-from src.io import get_google_drive_file_name, remove_directories, remove_files
+from src.io import (
+    get_google_drive_file_name,
+    get_service_account_file_path,
+    remove_directories,
+    remove_files,
+)
 from src.order import (
     CardImage,
     CardImageCollection,
@@ -527,6 +533,14 @@ def card_order_element_missing_front_image() -> Generator[ElementTree.Element, N
 # endregion
 
 # region test utils.py
+
+
+def test_service_account_file_in_working_directory_takes_precedence(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    working_directory_path = Path(constants.SERVICE_ACC_FILENAME)
+    assert get_service_account_file_path() != working_directory_path
+    working_directory_path.write_text("{}")
+    assert get_service_account_file_path() == working_directory_path
 
 
 def test_get_google_drive_file_name():

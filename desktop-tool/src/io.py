@@ -26,11 +26,21 @@ thread_local = threading.local()  # Should only be called once per thread
 # region Google Drive API
 
 
+def get_service_account_file_path() -> Path:
+    """
+    A credentials file in the working directory takes precedence over the one bundled with the tool.
+    """
+
+    working_directory_path = Path(constants.SERVICE_ACC_FILENAME)
+    bundled_path = Path(os.path.abspath(__file__)).parent.parent / constants.SERVICE_ACC_FILENAME
+    return working_directory_path if working_directory_path.is_file() else bundled_path
+
+
 def find_or_create_google_drive_service() -> Resource:
     if (service := getattr(thread_local, "google_drive_service", None)) is None:
         logger.debug("Getting Google Drive API credentials...")
         creds = ServiceAccountCredentials.from_json_keyfile_name(
-            str(Path(os.path.abspath(__file__)).parent.parent / constants.SERVICE_ACC_FILENAME), scopes=constants.SCOPES
+            str(get_service_account_file_path()), scopes=constants.SCOPES
         )
         service = build("drive", "v3", credentials=creds, static_discovery=False, cache_discovery=False)
         logger.debug("Finished getting Google Drive API credentials - saving to thread local storage.")
