@@ -14,7 +14,11 @@ from oauth2client.service_account import ServiceAccountCredentials
 
 import src.constants as constants
 from src.logging import logger
-from src.processing import ImagePostProcessingConfig, post_process_image
+from src.processing import (
+    ImagePostProcessingConfig,
+    get_save_options,
+    post_process_image,
+)
 
 thread_local = threading.local()  # Should only be called once per thread
 
@@ -195,7 +199,7 @@ def download_google_drive_file(
     if post_processing_config is not None:
         logger.debug(f"Post-processing {drive_id}...")
         processed_image = post_process_image(raw_image=file_bytes, config=post_processing_config)
-        processed_image.save(file_path)
+        processed_image.save(file_path, **get_save_options(img=processed_image, config=post_processing_config))
     else:
         # Save the bytes directly to disk - avoid reading in pillow in case any quality degradation occurs
         with open(file_path, "wb") as f:

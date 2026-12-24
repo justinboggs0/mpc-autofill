@@ -217,6 +217,7 @@ class TargetSites(Enum):
 
 
 DPI_HEIGHT_RATIO = 300 / 1110  # TODO: share this between desktop tool and backend
+SAFE_AREA_SCALE = 0.95  # brings the collector info into the safe area while keeping mirrored edges in the bleed
 
 
 PROJECT_MAX_SIZE = 612  # shared between target sites

@@ -1,3 +1,4 @@
+import io
 import os
 import textwrap
 import time
@@ -9,6 +10,7 @@ from xml.etree import ElementTree
 
 import pytest
 from enlighten import Counter
+from PIL import Image
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.wait import WebDriverWait
@@ -28,7 +30,11 @@ from src.order import (
     aggregate_and_split_orders,
 )
 from src.pdf_maker import PdfExporter
-from src.processing import ImagePostProcessingConfig
+from src.processing import (
+    ImagePostProcessingConfig,
+    get_save_options,
+    post_process_image,
+)
 
 DEFAULT_POST_PROCESSING = ImagePostProcessingConfig(max_dpi=800, downscale_alg=constants.ImageResizeMethods.LANCZOS)
 
@@ -595,6 +601,54 @@ def test_download_google_drive_image_no_post_processing(
     assert image_valid_google_drive.file_exists() is True
     assert image_valid_google_drive.errored is False
     assert_file_size(image_valid_google_drive.file_path, 155686)
+
+
+@pytest.mark.parametrize("image_format", ["PNG", "JPEG"])
+@pytest.mark.parametrize(
+    "max_dpi, expected_size, expected_dpi",
+    [(None, (1632, 2220), 600), (800, (1632, 2220), 600), (300, (816, 1110), 300)],
+)
+def test_fit_image_to_safe_area(image_format, max_dpi, expected_size, expected_dpi):
+    # a red card with a blue centre, where the blue area extends slightly outside the safe area
+    card = Image.new("RGB", (1632, 2220), "red")
+    card.paste("blue", (120, 120, 1632 - 120, 2220 - 120))
+    raw_image = io.BytesIO()
+    card.save(raw_image, format=image_format)
+    config = ImagePostProcessingConfig(
+        max_dpi=max_dpi, downscale_alg=constants.ImageResizeMethods.LANCZOS, fit_to_safe_area=True
+    )
+
+    processed_image = post_process_image(raw_image=raw_image.getvalue(), config=config)
+    saved_image = io.BytesIO()
+    processed_image.save(saved_image, format=image_format, **get_save_options(img=processed_image, config=config))
+    result = Image.open(saved_image)
+
+    assert result.size == expected_size
+    assert tuple(round(x) for x in result.info["dpi"]) == (expected_dpi, expected_dpi)
+    safe_area_inset = round(72 * expected_dpi / 300)
+    centre = (result.width // 2, result.height // 2)
+    for position in [(0, 0), (safe_area_inset, centre[1]), (centre[0], safe_area_inset)]:
+        red, _, blue = result.getpixel(position)
+        assert red > 200 and blue < 50
+    red, _, blue = result.getpixel(centre)
+    assert blue > 200 and red < 50
+
+
+def test_fit_image_to_safe_area_mirrors_edges():
+    gradient = Image.linear_gradient("L").resize((816, 1110)).convert("RGB")
+    raw_image = io.BytesIO()
+    gradient.save(raw_image, format="PNG")
+
+    result = post_process_image(
+        raw_image=raw_image.getvalue(),
+        config=ImagePostProcessingConfig(
+            max_dpi=None, downscale_alg=constants.ImageResizeMethods.LANCZOS, fit_to_safe_area=True
+        ),
+    )
+
+    top_edge = (1110 - round(1110 * constants.SAFE_AREA_SCALE)) // 2
+    for offset in range(top_edge):
+        assert result.getpixel((400, top_edge - 1 - offset)) == result.getpixel((400, top_edge + offset))
 
 
 def test_invalid_google_drive_image(image_invalid_google_drive: CardImage, counter: Counter, queue: Queue[CardImage]):
