@@ -119,7 +119,7 @@ def prompt_if_no_arguments(prompt: str) -> Union[str, bool]:
     ),
     help=(
         "Shrink newly downloaded images to fit inside the printing site's safe area, "
-        "and extend their edges by mirroring their own artwork."
+        "and extend their own artwork outwards to fill the edges."
     ),
     is_flag=True,
 )

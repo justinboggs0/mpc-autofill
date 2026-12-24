@@ -2,7 +2,12 @@ import io
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
-from src.constants import DPI_HEIGHT_RATIO, SAFE_AREA_SCALE, ImageResizeMethods
+from src.constants import (
+    BLEED_EDGE_INCHES,
+    DPI_HEIGHT_RATIO,
+    SAFE_AREA_SCALE,
+    ImageResizeMethods,
+)
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -22,20 +27,30 @@ def calculate_dpi(img: "Image") -> int:
 
 def fit_image_to_safe_area(img: "Image", resize_alg: ImageResizeMethods) -> "Image":
     """
-    Shrink the image within its original dimensions and fill the gap around it by mirroring its edges.
+    Shrink the image within its original dimensions and fill the gap around it by stretching the image's own edges.
+    Only artwork in the bleed is stretched, so the printed card isn't distorted.
     """
 
-    from PIL import ImageOps
+    bleed = round(BLEED_EDGE_INCHES * calculate_dpi(img))
 
-    width, height = round(img.width * SAFE_AREA_SCALE), round(img.height * SAFE_AREA_SCALE)
-    left, top = (img.width - width) // 2, (img.height - height) // 2
-    card = img.resize((width, height), resize_alg.value)
+    def get_spans(length: int) -> list[tuple[tuple[float, float], tuple[int, int]]]:
+        gap = length * (1 - SAFE_AREA_SCALE) / 2
+        edge = (bleed - gap) / SAFE_AREA_SCALE
+        return [
+            ((0, edge), (0, bleed)),
+            ((edge, length - edge), (bleed, length - bleed)),
+            ((length - edge, length), (length - bleed, length)),
+        ]
+
     canvas = img.copy()
-    for column in (-1, 0, 1):
-        for row in (-1, 0, 1):
-            tile = ImageOps.mirror(card) if column else card
-            tile = ImageOps.flip(tile) if row else tile
-            canvas.paste(tile, (left + column * width, top + row * height))
+    for (source_left, source_right), (left, right) in get_spans(img.width):
+        for (source_top, source_bottom), (top, bottom) in get_spans(img.height):
+            region = img.resize(
+                (right - left, bottom - top),
+                resize_alg.value,
+                box=(source_left, source_top, source_right, source_bottom),
+            )
+            canvas.paste(region, (left, top))
     return canvas
 
 

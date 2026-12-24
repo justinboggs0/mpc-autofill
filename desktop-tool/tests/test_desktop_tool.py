@@ -11,7 +11,7 @@ from xml.etree import ElementTree
 
 import pytest
 from enlighten import Counter
-from PIL import Image
+from PIL import Image, ImageChops
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.wait import WebDriverWait
@@ -648,7 +648,7 @@ def test_fit_image_to_safe_area(image_format, max_dpi, expected_size, expected_d
     assert blue > 200 and red < 50
 
 
-def test_fit_image_to_safe_area_mirrors_edges():
+def test_fit_image_to_safe_area_extends_edges_without_mirroring():
     gradient = Image.linear_gradient("L").resize((816, 1110)).convert("RGB")
     raw_image = io.BytesIO()
     gradient.save(raw_image, format="PNG")
@@ -660,9 +660,35 @@ def test_fit_image_to_safe_area_mirrors_edges():
         ),
     )
 
-    top_edge = (1110 - round(1110 * constants.SAFE_AREA_SCALE)) // 2
-    for offset in range(top_edge):
-        assert result.getpixel((400, top_edge - 1 - offset)) == result.getpixel((400, top_edge + offset))
+    # the gradient only ever gets brighter from top to bottom, whereas mirrored edges would reverse it
+    column = [result.getpixel((400, y))[0] for y in range(result.height)]
+    assert column == sorted(column)
+    assert column[0] == 0
+    assert column[-1] == 255
+
+
+def test_fit_image_to_safe_area_does_not_distort_printed_card():
+    raw_image = io.BytesIO()
+    card = Image.effect_noise((816, 1110), 60).convert("RGB")
+    card.save(raw_image, format="PNG")
+
+    result = post_process_image(
+        raw_image=raw_image.getvalue(),
+        config=ImagePostProcessingConfig(
+            max_dpi=None, downscale_alg=constants.ImageResizeMethods.LANCZOS, fit_to_safe_area=True
+        ),
+    )
+
+    # everything inside the cut line should match a plain resize of the whole card
+    width, height = 816 * constants.SAFE_AREA_SCALE, 1110 * constants.SAFE_AREA_SCALE
+    left, top = (816 - width) / 2, (1110 - height) / 2
+    inset = 40  # just inside the cut line, clear of resampling differences at the seam
+    box = tuple(
+        x / constants.SAFE_AREA_SCALE for x in (inset - left, inset - top, 816 - inset - left, 1110 - inset - top)
+    )
+    expected = card.resize((816 - 2 * inset, 1110 - 2 * inset), Image.LANCZOS, box=box)
+    actual = result.crop((inset, inset, 816 - inset, 1110 - inset))
+    assert max(high for _, high in ImageChops.difference(actual, expected).getextrema()) <= 2
 
 
 def test_invalid_google_drive_image(image_invalid_google_drive: CardImage, counter: Counter, queue: Queue[CardImage]):
