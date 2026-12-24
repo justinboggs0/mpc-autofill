@@ -12,16 +12,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [local]
+        mode: [local, drive]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: 3.13
       - run: pip install pywinpty pillow cryptography
-      - run: |
-          pip install uv
-          uv pip install --system --exclude-newer 2026-01-30 -r desktop-tool/requirements.txt
+      - uses: actions/download-artifact@v5
+        with:
+          name: autofill-brave
+          run-id: 51661236894
+          github-token: ${{ github.token }}
       - run: python interactive.py ${{ matrix.mode }}
         env:
           PYTHONIOENCODING: utf-8
