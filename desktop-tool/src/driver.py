@@ -46,7 +46,7 @@ from src.utils import (
 class AutofillDriver:
     # required to construct this class
     driver: WebDriver = attr.ib(default=None)  # delay initialisation until XML is selected and parsed
-    browser: Browsers = attr.ib(default=Browsers.chrome)
+    browser: Browsers = attr.ib(default=Browsers.brave)
     binary_location: Optional[str] = attr.ib(default=None)  # path to browser executable
     target_site: TargetSites = attr.ib(default=TargetSites.MakePlayingCards)
     headless: bool = attr.ib(default=False)

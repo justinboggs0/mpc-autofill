@@ -14,7 +14,11 @@ from oauth2client.service_account import ServiceAccountCredentials
 
 import src.constants as constants
 from src.logging import logger
-from src.processing import ImagePostProcessingConfig, post_process_image
+from src.processing import (
+    ImagePostProcessingConfig,
+    get_save_options,
+    post_process_image,
+)
 
 thread_local = threading.local()  # Should only be called once per thread
 
@@ -22,11 +26,21 @@ thread_local = threading.local()  # Should only be called once per thread
 # region Google Drive API
 
 
+def get_service_account_file_path() -> Path:
+    """
+    A credentials file in the working directory takes precedence over the one bundled with the tool.
+    """
+
+    working_directory_path = Path(constants.SERVICE_ACC_FILENAME)
+    bundled_path = Path(os.path.abspath(__file__)).parent.parent / constants.SERVICE_ACC_FILENAME
+    return working_directory_path if working_directory_path.is_file() else bundled_path
+
+
 def find_or_create_google_drive_service() -> Resource:
     if (service := getattr(thread_local, "google_drive_service", None)) is None:
         logger.debug("Getting Google Drive API credentials...")
         creds = ServiceAccountCredentials.from_json_keyfile_name(
-            str(Path(os.path.abspath(__file__)).parent.parent / constants.SERVICE_ACC_FILENAME), scopes=constants.SCOPES
+            str(get_service_account_file_path()), scopes=constants.SCOPES
         )
         service = build("drive", "v3", credentials=creds, static_discovery=False, cache_discovery=False)
         logger.debug("Finished getting Google Drive API credentials - saving to thread local storage.")
@@ -195,7 +209,7 @@ def download_google_drive_file(
     if post_processing_config is not None:
         logger.debug(f"Post-processing {drive_id}...")
         processed_image = post_process_image(raw_image=file_bytes, config=post_processing_config)
-        processed_image.save(file_path)
+        processed_image.save(file_path, **get_save_options(img=processed_image, config=post_processing_config))
     else:
         # Save the bytes directly to disk - avoid reading in pillow in case any quality degradation occurs
         with open(file_path, "wb") as f:

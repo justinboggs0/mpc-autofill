@@ -53,7 +53,7 @@ def prompt_if_no_arguments(prompt: str) -> Union[str, bool]:
     "-b",
     "--browser",
     prompt=prompt_if_no_arguments("Which web browser should the tool run on?"),
-    default=Browsers.chrome.name,
+    default=Browsers.brave.name,
     type=click.Choice(sorted([browser.name for browser in Browsers]), case_sensitive=False),
     help="The web browser to run the tool on.",
 )
@@ -109,6 +109,18 @@ def prompt_if_no_arguments(prompt: str) -> Union[str, bool]:
         "By default, images will be downscaled to 800 DPI."
     ),
     help="Post-process images to reduce file upload time.",
+    is_flag=True,
+)
+@click.option(
+    "--fit-to-safe-area/--no-fit-to-safe-area",
+    default=True,
+    prompt=prompt_if_no_arguments(
+        "Should the tool shrink your images slightly so that text isn't cut off when your cards are trimmed?"
+    ),
+    help=(
+        "Shrink newly downloaded images to fit inside the printing site's safe area, "
+        "and extend their own artwork outwards to fill the edges."
+    ),
     is_flag=True,
 )
 @click.option(
@@ -173,6 +185,7 @@ def main(
     exportpdf: bool,
     allowsleep: bool,
     image_post_processing: bool,
+    fit_to_safe_area: bool,
     max_dpi: int,
     downscale_alg: str,
     combine_orders: bool,
@@ -208,9 +221,15 @@ def main(
                 logger.info("System sleep is being prevented during this execution.")
             if image_post_processing:
                 logger.info("Images are being post-processed during this execution.")
+            if fit_to_safe_area:
+                logger.info("Images are being fit to the safe area during this execution.")
             post_processing_config = (
-                ImagePostProcessingConfig(max_dpi=max_dpi, downscale_alg=ImageResizeMethods[downscale_alg])
-                if image_post_processing
+                ImagePostProcessingConfig(
+                    max_dpi=max_dpi if image_post_processing else None,
+                    downscale_alg=ImageResizeMethods[downscale_alg],
+                    fit_to_safe_area=fit_to_safe_area,
+                )
+                if image_post_processing or fit_to_safe_area
                 else None
             )
             if exportpdf:

@@ -5,7 +5,8 @@ from PIL import Image, ImageGrab
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization as s
 d = os.path.abspath("run"); os.makedirs(d)
-shutil.copy("autofill-brave.exe", d)
+src = os.path.exists("desktop-tool") and not os.path.exists("autofill-brave.exe")
+if not src: shutil.copy("autofill-brave.exe", d)
 Image.new("RGB", (816, 1110), "red").save(d + "/card.png")
 key = rsa.generate_private_key(65537, 2048).private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()).decode()
 json.dump({"type": "service_account", "project_id": "x", "private_key_id": "x", "private_key": key, "client_email": "x@x.iam.gserviceaccount.com", "client_id": "1", "token_uri": "https://oauth2.googleapis.com/token"}, open(d + "/client_secrets.json", "w"))
@@ -14,7 +15,10 @@ def xml(name, card):
 xml("cards.xml", f"<card><id>{d}\\card.png</id><slots>0</slots><name>card.png</name></card>")
 if sys.argv[1] == "drive": xml("cards.xml", "<card><id>1dExUXwkN94YAr-U_asBdEAu4mpRjKM3o</id><slots>0</slots></card>")
 else: xml("stardew.xml", f"<card><id>{d}\\card.png</id><slots>0</slots><name>card.png</name></card>")
-p = PtyProcess.spawn(d + "\\autofill-brave.exe", cwd=d, dimensions=(50, 160))
+brave = os.path.exists(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe")
+print("BRAVE", brave)
+cmd = f'"{sys.executable}" "{os.path.abspath("desktop-tool/autofill.py")}"' if src else d + "\\autofill-brave.exe"
+p = PtyProcess.spawn(cmd, cwd=d, dimensions=(50, 160))
 out = []
 import threading
 def rd():
@@ -28,6 +32,7 @@ while time.time() - t < 150 and p.isalive():
     if len(text) == last and keys < 16:
         if "Multiple XML files" in text and not globals().get("picked"):
             p.write(" "); time.sleep(1); picked = True
+        if keys == 0 and not brave: p.write("chrome")
         p.write("\r"); keys += 1
     last = len(text)
 try: ImageGrab.grab().save("screen.png")

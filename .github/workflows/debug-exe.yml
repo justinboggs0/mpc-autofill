@@ -21,12 +21,11 @@ jobs:
       - run: pip install pywinpty pillow cryptography
       - run: choco install brave -y --no-progress
         continue-on-error: true
+      - run: Get-ChildItem "C:\Program Files*\BraveSoftware","$env:LOCALAPPDATA\BraveSoftware" -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | % FullName
       - run: Test-Path "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"
-      - uses: actions/download-artifact@v5
-        with:
-          name: autofill-brave
-          run-id: 51657818613
-          github-token: ${{ github.token }}
+      - run: |
+          pip install uv
+          uv pip install --system --exclude-newer 2026-01-30 -r desktop-tool/requirements.txt
       - run: python interactive.py ${{ matrix.mode }}
         env:
           PYTHONIOENCODING: utf-8
