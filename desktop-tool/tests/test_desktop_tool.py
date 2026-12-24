@@ -1,14 +1,17 @@
+import io
 import os
 import textwrap
 import time
 from concurrent.futures import ThreadPoolExecutor
 from itertools import groupby
+from pathlib import Path
 from queue import Queue
 from typing import Callable, Generator
 from xml.etree import ElementTree
 
 import pytest
 from enlighten import Counter
+from PIL import Image, ImageChops
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.wait import WebDriverWait
@@ -19,7 +22,12 @@ from src.constants import OrderFulfilmentMethod, SourceType
 from src.driver import AutofillDriver
 from src.exc import ValidationException
 from src.formatting import text_to_set
-from src.io import get_google_drive_file_name, remove_directories, remove_files
+from src.io import (
+    get_google_drive_file_name,
+    get_service_account_file_path,
+    remove_directories,
+    remove_files,
+)
 from src.order import (
     CardImage,
     CardImageCollection,
@@ -28,7 +36,11 @@ from src.order import (
     aggregate_and_split_orders,
 )
 from src.pdf_maker import PdfExporter
-from src.processing import ImagePostProcessingConfig
+from src.processing import (
+    ImagePostProcessingConfig,
+    get_save_options,
+    post_process_image,
+)
 
 DEFAULT_POST_PROCESSING = ImagePostProcessingConfig(max_dpi=800, downscale_alg=constants.ImageResizeMethods.LANCZOS)
 
@@ -523,6 +535,14 @@ def card_order_element_missing_front_image() -> Generator[ElementTree.Element, N
 # region test utils.py
 
 
+def test_service_account_file_in_working_directory_takes_precedence(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    working_directory_path = Path(constants.SERVICE_ACC_FILENAME)
+    assert get_service_account_file_path() != working_directory_path
+    working_directory_path.write_text("{}")
+    assert get_service_account_file_path() == working_directory_path
+
+
 def test_get_google_drive_file_name():
     assert get_google_drive_file_name(SIMPLE_LOTUS_ID) == f"{SIMPLE_LOTUS}.png"
     assert get_google_drive_file_name(SIMPLE_CUBE_ID) == f"{SIMPLE_CUBE}.png"
@@ -595,6 +615,80 @@ def test_download_google_drive_image_no_post_processing(
     assert image_valid_google_drive.file_exists() is True
     assert image_valid_google_drive.errored is False
     assert_file_size(image_valid_google_drive.file_path, 155686)
+
+
+@pytest.mark.parametrize("image_format", ["PNG", "JPEG"])
+@pytest.mark.parametrize(
+    "max_dpi, expected_size, expected_dpi",
+    [(None, (1632, 2220), 600), (800, (1632, 2220), 600), (300, (816, 1110), 300)],
+)
+def test_fit_image_to_safe_area(image_format, max_dpi, expected_size, expected_dpi):
+    # a red card with a blue centre, where the blue area extends slightly outside the safe area
+    card = Image.new("RGB", (1632, 2220), "red")
+    card.paste("blue", (120, 120, 1632 - 120, 2220 - 120))
+    raw_image = io.BytesIO()
+    card.save(raw_image, format=image_format)
+    config = ImagePostProcessingConfig(
+        max_dpi=max_dpi, downscale_alg=constants.ImageResizeMethods.LANCZOS, fit_to_safe_area=True
+    )
+
+    processed_image = post_process_image(raw_image=raw_image.getvalue(), config=config)
+    saved_image = io.BytesIO()
+    processed_image.save(saved_image, format=image_format, **get_save_options(img=processed_image, config=config))
+    result = Image.open(saved_image)
+
+    assert result.size == expected_size
+    assert tuple(round(x) for x in result.info["dpi"]) == (expected_dpi, expected_dpi)
+    safe_area_inset = round(72 * expected_dpi / 300)
+    centre = (result.width // 2, result.height // 2)
+    for position in [(0, 0), (safe_area_inset, centre[1]), (centre[0], safe_area_inset)]:
+        red, _, blue = result.getpixel(position)
+        assert red > 200 and blue < 50
+    red, _, blue = result.getpixel(centre)
+    assert blue > 200 and red < 50
+
+
+def test_fit_image_to_safe_area_extends_edges_without_mirroring():
+    gradient = Image.linear_gradient("L").resize((816, 1110)).convert("RGB")
+    raw_image = io.BytesIO()
+    gradient.save(raw_image, format="PNG")
+
+    result = post_process_image(
+        raw_image=raw_image.getvalue(),
+        config=ImagePostProcessingConfig(
+            max_dpi=None, downscale_alg=constants.ImageResizeMethods.LANCZOS, fit_to_safe_area=True
+        ),
+    )
+
+    # the gradient only ever gets brighter from top to bottom, whereas mirrored edges would reverse it
+    column = [result.getpixel((400, y))[0] for y in range(result.height)]
+    assert column == sorted(column)
+    assert column[0] == 0
+    assert column[-1] == 255
+
+
+def test_fit_image_to_safe_area_does_not_distort_printed_card():
+    raw_image = io.BytesIO()
+    card = Image.effect_noise((816, 1110), 60).convert("RGB")
+    card.save(raw_image, format="PNG")
+
+    result = post_process_image(
+        raw_image=raw_image.getvalue(),
+        config=ImagePostProcessingConfig(
+            max_dpi=None, downscale_alg=constants.ImageResizeMethods.LANCZOS, fit_to_safe_area=True
+        ),
+    )
+
+    # everything inside the cut line should match a plain resize of the whole card
+    width, height = 816 * constants.SAFE_AREA_SCALE, 1110 * constants.SAFE_AREA_SCALE
+    left, top = (816 - width) / 2, (1110 - height) / 2
+    inset = 40  # just inside the cut line, clear of resampling differences at the seam
+    box = tuple(
+        x / constants.SAFE_AREA_SCALE for x in (inset - left, inset - top, 816 - inset - left, 1110 - inset - top)
+    )
+    expected = card.resize((816 - 2 * inset, 1110 - 2 * inset), Image.LANCZOS, box=box)
+    actual = result.crop((inset, inset, 816 - inset, 1110 - inset))
+    assert max(high for _, high in ImageChops.difference(actual, expected).getextrema()) <= 2
 
 
 def test_invalid_google_drive_image(image_invalid_google_drive: CardImage, counter: Counter, queue: Queue[CardImage]):
