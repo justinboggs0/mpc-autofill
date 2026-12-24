@@ -8,31 +8,30 @@ permissions:
 jobs:
   run:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [local, drive]
     steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: 3.13
+      - run: pip install pywinpty pillow cryptography
+      - run: choco install brave -y --no-progress
+        continue-on-error: true
+      - run: Test-Path "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"
       - uses: actions/download-artifact@v5
         with:
           name: autofill-brave
-          run-id: 51651502378
+          run-id: 51657818613
           github-token: ${{ github.token }}
-      - name: help
-        shell: cmd
-        continue-on-error: true
-        run: |
-          autofill-brave.exe --help
-          echo EXIT %ERRORLEVEL%
-      - name: no arguments
-        shell: cmd
-        continue-on-error: true
-        run: |
-          autofill-brave.exe < nul
-          echo EXIT %ERRORLEVEL%
-      - name: no arguments in a real console
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          $p = Start-Process .\autofill-brave.exe -PassThru
-          Start-Sleep 25
-          "Exited: $($p.HasExited) code: $($p.ExitCode)"
-          Get-ChildItem
-          Get-WinEvent -LogName Application -MaxEvents 10 | Format-List TimeCreated,ProviderName,Message
+      - run: python interactive.py ${{ matrix.mode }}
+        env:
+          PYTHONIOENCODING: utf-8
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screen-${{ matrix.mode }}
+          path: screen.png
