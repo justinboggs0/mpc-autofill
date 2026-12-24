@@ -1,0 +1,38 @@
+name: Debug exe
+on:
+  push:
+    branches: [debug-windows-exe]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: autofill-brave
+          run-id: 51651502378
+          github-token: ${{ github.token }}
+      - name: help
+        shell: cmd
+        continue-on-error: true
+        run: |
+          autofill-brave.exe --help
+          echo EXIT %ERRORLEVEL%
+      - name: no arguments
+        shell: cmd
+        continue-on-error: true
+        run: |
+          autofill-brave.exe < nul
+          echo EXIT %ERRORLEVEL%
+      - name: no arguments in a real console
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $p = Start-Process .\autofill-brave.exe -PassThru
+          Start-Sleep 25
+          "Exited: $($p.HasExited) code: $($p.ExitCode)"
+          Get-ChildItem
+          Get-WinEvent -LogName Application -MaxEvents 10 | Format-List TimeCreated,ProviderName,Message
